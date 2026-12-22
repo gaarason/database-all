@@ -55,6 +55,11 @@ public class DefaultQueryBuilderConfig implements QueryBuilderConfig {
     }
 
     @Override
+    public boolean supportGeneratedKeys() {
+        return dbType != DbType.IOTDB;
+    }
+
+    @Override
     public Grammar newGrammar(String tableName) {
         if (dbType == null) {
             throw new IllegalStateException(
@@ -94,6 +99,8 @@ public class DefaultQueryBuilderConfig implements QueryBuilderConfig {
                 return new InformixGrammar(tableName);
             case FIREBIRD:
                 return new FirebirdGrammar(tableName);
+            case IOTDB:
+                return new IotdbGrammar(tableName, quote);
             default:
                 return new PostgreSqlGrammar(tableName, quote);
         }

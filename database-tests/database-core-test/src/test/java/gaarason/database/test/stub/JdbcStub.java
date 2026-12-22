@@ -38,6 +38,11 @@ public class JdbcStub implements DataSource {
     public String databaseProductName = "MySQL";
 
     /**
+     * 是否模拟只支持单参数 prepareStatement 的 JDBC 驱动
+     */
+    public boolean rejectGeneratedKeyPrepare = false;
+
+    /**
      * 写操作返回的影响行数
      */
     public int updateCount = 1;
@@ -79,12 +84,22 @@ public class JdbcStub implements DataSource {
         public boolean executed;
 
         /**
+         * 创建时是否请求数据库返回生成主键
+         */
+        final public boolean returnGeneratedKeys;
+
+        /**
          * 是否被关闭
          */
         public boolean closed;
 
         StubStatement(String sql) {
+            this(sql, false);
+        }
+
+        StubStatement(String sql, boolean returnGeneratedKeys) {
             this.sql = sql;
+            this.returnGeneratedKeys = returnGeneratedKeys;
         }
 
         /**
@@ -216,12 +231,12 @@ public class JdbcStub implements DataSource {
         }
 
         @Override
-        public Object invoke(Object target, Method method, Object[] args) {
+        public Object invoke(Object target, Method method, Object[] args) throws Throwable {
             this.proxy = (Connection) target;
             return handle(method, args);
         }
 
-        private Object handle(Method method, Object[] args) {
+        private Object handle(Method method, Object[] args) throws SQLException {
             String name = method.getName();
             switch (name) {
                 case "equals":
@@ -232,7 +247,11 @@ public class JdbcStub implements DataSource {
                     return "JdbcStubConnection";
                 case "prepareStatement":
                 case "prepareCall": {
-                    StubStatement recorded = new StubStatement(String.valueOf(args[0]));
+                    boolean returnGeneratedKeys = "prepareStatement".equals(name) && args.length > 1;
+                    if (stub.rejectGeneratedKeyPrepare && returnGeneratedKeys) {
+                        throw new SQLException("Does not support prepareStatement");
+                    }
+                    StubStatement recorded = new StubStatement(String.valueOf(args[0]), returnGeneratedKeys);
                     stub.statements.add(recorded);
                     Class<?>[] interfaces = "prepareCall".equals(name)
                         ? new Class<?>[]{java.sql.CallableStatement.class, PreparedStatement.class}

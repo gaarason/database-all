@@ -354,7 +354,12 @@ public class GaarasonDataSourceWrapper extends Container.SimpleKeeper implements
     protected String extractDefaultCatalog(DataSource dataSource) {
         try {
             if (dataSource instanceof DruidDataSource) {
-                return extractDefaultCatalogFromJdbcUrl(((DruidDataSource) dataSource).getUrl());
+                String jdbcUrl = ((DruidDataSource) dataSource).getUrl();
+                // Apache IoTDB 连接 URL 中的数据库在建立连接时已经生效, 其驱动不支持通过 setCatalog 再次切换
+                if (jdbcUrl != null && jdbcUrl.startsWith("jdbc:iotdb:")) {
+                    return null;
+                }
+                return extractDefaultCatalogFromJdbcUrl(jdbcUrl);
             }
         } catch (Throwable ignored) {
             // 非 Druid 或无法解析时保持原行为
