@@ -618,10 +618,18 @@ public class RecordBean<T, K> implements Record<T, K> {
         }
         // entity 2 map
         Map<String, Object> entityMap = modelShadow.entityToMap(entity, EntityUseType.INSERT);
-        // 执行并, 返回主键
-        K primaryKeyValue = model.newQuery().value(entityMap).insertGetId();
+        // 已有主键时直接插入并保留, 否则由数据库生成主键
+        K primaryKeyValue = getPrimaryKeyValueFromInsertMap(entityMap);
 
-        boolean success = primaryKeyValue != null;
+        boolean success;
+        if (primaryKeyValue != null) {
+            // 部分数据库成功插入时 JDBC 仍返回 0 行, 以执行不抛异常为准
+            model.newQuery().value(entityMap).insert();
+            success = true;
+        } else {
+            primaryKeyValue = model.newQuery().value(entityMap).insertGetId();
+            success = primaryKeyValue != null;
+        }
         // 成功插入后,刷新自身属性
         if (success) {
             // 主键准备
@@ -635,6 +643,21 @@ public class RecordBean<T, K> implements Record<T, K> {
         }
         // 响应
         return success;
+    }
+
+    /**
+     * 获取插入数据中已有的主键值
+     * @param entityMap 插入数据
+     * @return 主键值
+     */
+    @Nullable
+    protected K getPrimaryKeyValueFromInsertMap(Map<String, Object> entityMap) {
+        PrimaryKeyMember<K> primaryKeyMember = modelMember.getEntityMember().getPrimaryKeyMember();
+        if (primaryKeyMember == null) {
+            return null;
+        }
+        Object primaryKeyValue = entityMap.get(primaryKeyMember.getFieldMember().getColumnName());
+        return primaryKeyValue == null ? null : primaryKeyMember.getFieldMember().deserialize(primaryKeyValue);
     }
 
     /**

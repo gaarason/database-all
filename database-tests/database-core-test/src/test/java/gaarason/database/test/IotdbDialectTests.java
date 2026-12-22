@@ -12,6 +12,7 @@ import gaarason.database.config.QueryBuilderConfig;
 import gaarason.database.connection.GaarasonDataSourceBuilder;
 import gaarason.database.connection.GaarasonDataSourceWrapper;
 import gaarason.database.contract.connection.GaarasonDataSource;
+import gaarason.database.contract.eloquent.Record;
 import gaarason.database.contract.query.Grammar;
 import gaarason.database.eloquent.Model;
 import gaarason.database.exception.TypeNotSupportedException;
@@ -78,6 +79,7 @@ public class IotdbDialectTests {
 
         QueryBuilderConfig config = new DefaultQueryBuilderConfig().forProductName("IoTDB");
         Assert.assertFalse(config.supportGeneratedKeys());
+        Assert.assertFalse(config.supportTransaction());
         Assert.assertTrue(config.newGrammar("meters") instanceof IotdbGrammar);
 
         ArrayList<Object> parameters = new ArrayList<>();
@@ -188,6 +190,49 @@ public class IotdbDialectTests {
             log.info("iotdb insertGetId rejected: {}", expected.getMessage());
         }
         Assert.assertTrue("应在创建预执行语句前失败", IOTDB_STUB.statements.isEmpty());
+    }
+
+    /**
+     * IoTDB 不支持事务, 事务入口应明确失败, 事务回调不应执行
+     */
+    @Test
+    public void iotdb事务入口明确失败() {
+        MeterIotdbModel model = new MeterIotdbModel();
+        boolean[] executed = {false};
+        try {
+            model.newQuery().transaction(() -> {
+                executed[0] = true;
+                model.newQuery()
+                    .column("time", "device_id", "temp")
+                    .value(Arrays.asList(1000L, "d1", 1.5))
+                    .insert();
+            });
+            Assert.fail("应抛出 TypeNotSupportedException");
+        } catch (TypeNotSupportedException expected) {
+            log.info("iotdb transaction rejected: {}", expected.getMessage());
+        }
+        Assert.assertFalse("事务回调不应执行", executed[0]);
+        Assert.assertTrue("事务入口应在执行 SQL 前失败", IOTDB_STUB.statements.isEmpty());
+        Assert.assertFalse(IOTDB_DATA_SOURCE.isLocalThreadInTransaction());
+    }
+
+    /**
+     * 实体已有主键时, save() 使用普通 insert() 并保留该主键
+     */
+    @Test
+    public void iotdb实体保存支持已有主键() {
+        MeterIotdbModel model = new MeterIotdbModel();
+        Record<MeterEntity, Long> record = model.newRecord();
+        MeterEntity entity = record.getEntity();
+        entity.setTime(1000L);
+        entity.setDeviceId("d1");
+        entity.setTemp(1.5);
+
+        Assert.assertTrue(record.save());
+        Assert.assertEquals(1, IOTDB_STUB.statements.size());
+        JdbcStub.StubStatement statement = IOTDB_STUB.statements.get(0);
+        Assert.assertTrue(statement.sql.startsWith("insert into "));
+        Assert.assertFalse(statement.returnGeneratedKeys);
     }
 
     /**

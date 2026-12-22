@@ -107,6 +107,7 @@ public class GaarasonDataSourceWrapper extends Container.SimpleKeeper implements
 
     @Override
     public void begin() {
+        assertSupportTransaction();
         // 无已存在事物, 直接开启
         if (!isLocalThreadInTransaction()) {
             try {
@@ -125,6 +126,15 @@ public class GaarasonDataSourceWrapper extends Container.SimpleKeeper implements
         // 保存点
         else {
             createSavepoint();
+        }
+    }
+
+    /**
+     * 校验当前数据库是否支持事务
+     */
+    protected void assertSupportTransaction() {
+        if (!getQueryBuilder().supportTransaction()) {
+            throw new TypeNotSupportedException("The current database does not support transactions");
         }
     }
 

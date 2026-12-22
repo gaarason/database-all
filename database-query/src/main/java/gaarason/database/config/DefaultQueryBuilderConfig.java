@@ -60,6 +60,11 @@ public class DefaultQueryBuilderConfig implements QueryBuilderConfig {
     }
 
     @Override
+    public boolean supportTransaction() {
+        return dbType != DbType.IOTDB;
+    }
+
+    @Override
     public Grammar newGrammar(String tableName) {
         if (dbType == null) {
             throw new IllegalStateException(

@@ -7,8 +7,10 @@ import gaarason.database.annotation.Table;
 import gaarason.database.appointment.OrderBy;
 import gaarason.database.connection.GaarasonDataSourceBuilder;
 import gaarason.database.contract.connection.GaarasonDataSource;
+import gaarason.database.contract.eloquent.Record;
 import gaarason.database.contract.eloquent.RecordList;
 import gaarason.database.eloquent.Model;
+import gaarason.database.exception.TypeNotSupportedException;
 import gaarason.database.query.QueryBuilder;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
@@ -152,6 +154,56 @@ public class IotdbIntegrationTests {
         rows = queryRows(model);
         Assert.assertEquals(1, rows.size());
         Assert.assertEquals(2.5, ((Number) rows.get(0).get("temp")).doubleValue(), 0.0001);
+    }
+
+    @Test
+    public void 实体保存时保留显式主键() {
+        Assume.assumeTrue(skipReason, enabled);
+
+        Timestamp ts = new Timestamp(1704153600000L);
+        MeterModel model = new MeterModel();
+        Record<Meter, Timestamp> record = model.newRecord();
+        Meter entity = record.getEntity();
+        entity.setTime(ts);
+        entity.setDeviceId("d2");
+        entity.setTemp(3.5);
+        entity.setHum(30.0);
+
+        Assert.assertTrue(record.save());
+        List<Map<String, Object>> rows = model.newQuery()
+            .select("device_id", "temp")
+            .where("device_id", "d2")
+            .get()
+            .toMapList();
+        Assert.assertEquals(1, rows.size());
+        Assert.assertEquals(3.5, ((Number) rows.get(0).get("temp")).doubleValue(), 0.0001);
+    }
+
+    @Test
+    public void 事务入口明确失败且不写入() {
+        Assume.assumeTrue(skipReason, enabled);
+
+        MeterModel model = new MeterModel();
+        boolean[] executed = {false};
+        try {
+            model.newQuery().transaction(() -> {
+                executed[0] = true;
+                model.newQuery()
+                    .column("time", "device_id", "temp")
+                    .value(Arrays.asList(new Timestamp(1704240000000L), "d3", 4.5))
+                    .insert();
+            });
+            Assert.fail("应抛出 TypeNotSupportedException");
+        } catch (TypeNotSupportedException expected) {
+            log.info("iotdb transaction rejected: {}", expected.getMessage());
+        }
+        Assert.assertFalse(executed[0]);
+        List<Map<String, Object>> rows = model.newQuery()
+            .select("device_id", "temp")
+            .where("device_id", "d3")
+            .get()
+            .toMapList();
+        Assert.assertTrue(rows.isEmpty());
     }
 
     private static List<Map<String, Object>> queryRows(MeterModel model) {

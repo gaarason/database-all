@@ -65,4 +65,12 @@ public interface QueryBuilderConfig {
         return true;
     }
 
+    /**
+     * 当前数据库是否支持事务
+     * @return 是否支持
+     */
+    default boolean supportTransaction() {
+        return true;
+    }
+
 }
