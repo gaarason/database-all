@@ -54,4 +54,23 @@ public interface QueryBuilderConfig {
         return this;
     }
 
+    /**
+     * 当前数据库是否支持通过 JDBC 获取数据库生成的主键
+     * <p>
+     * 依赖 {@code Statement.RETURN_GENERATED_KEYS} 与 {@code getGeneratedKeys()} 的接口
+     * (如 insertGetId) 只在该方法返回 {@code true} 时可用
+     * @return 是否支持
+     */
+    default boolean supportGeneratedKeys() {
+        return true;
+    }
+
+    /**
+     * 当前数据库是否支持事务
+     * @return 是否支持
+     */
+    default boolean supportTransaction() {
+        return true;
+    }
+
 }

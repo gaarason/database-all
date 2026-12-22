@@ -54,6 +54,7 @@ public enum DbType {
     HIVE("hive", "Hive 数据库", "`", DialectGroup.MYSQL),
     LEALONE("lealone", "Lealone 数据库", "\"", DialectGroup.POSTGRESQL),
     SINODB("sinodb", "星瑞格数据库", "\"", DialectGroup.INFORMIX),
+    IOTDB("iotdb", "Apache IoTDB 数据库", "\"", DialectGroup.IOTDB),
     ;
 
     /**
@@ -159,5 +160,9 @@ public enum DbType {
          * Firebird 方言: ROWS m TO n
          */
         FIREBIRD,
+        /**
+         * Apache IoTDB 表模型方言: LIMIT count OFFSET offset
+         */
+        IOTDB,
     }
 }

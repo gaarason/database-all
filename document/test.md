@@ -102,6 +102,14 @@ CI 中直接调用：
 
 如需临时规避特定场景测试，再在 CI 参数中显式追加 `-ExcludeTests`，并在后续版本恢复。
 
+## Apache IoTDB 集成测试（可选）
+
+`IotdbIntegrationTests` 默认跳过，配置 IoTDB 2.0 表模型数据库后可执行（URL 中的 database 需预先创建）；测试会在该库中创建并删除一张临时表：
+
+```powershell
+mvn -pl database-tests/database-core-test -am test -Dtest=IotdbIntegrationTests -Dsurefire.failIfNoSpecifiedTests=false "-Diotdb.jdbc.url=jdbc:iotdb://127.0.0.1:6667/database_all_it?sql_dialect=table" -Diotdb.jdbc.username=root -Diotdb.jdbc.password=root
+```
+
 ## 脚本规范约定（PowerShell）
 
 为保证脚本可维护、可复用，`scripts/*.ps1` 建议遵循：

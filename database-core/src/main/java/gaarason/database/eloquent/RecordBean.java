@@ -3,6 +3,7 @@ package gaarason.database.eloquent;
 import gaarason.database.appointment.EntityUseType;
 import gaarason.database.appointment.EventType;
 import gaarason.database.appointment.ValueWrapper;
+import gaarason.database.contract.eloquent.Builder;
 import gaarason.database.contract.eloquent.Model;
 import gaarason.database.contract.eloquent.Record;
 import gaarason.database.contract.eloquent.extra.Bind;
@@ -618,10 +619,17 @@ public class RecordBean<T, K> implements Record<T, K> {
         }
         // entity 2 map
         Map<String, Object> entityMap = modelShadow.entityToMap(entity, EntityUseType.INSERT);
-        // 执行并, 返回主键
-        K primaryKeyValue = model.newQuery().value(entityMap).insertGetId();
+        // 已有主键时直接插入并保留, 否则由数据库生成主键
+        K primaryKeyValue = getPrimaryKeyValueFromInsertMap(entityMap);
 
-        boolean success = primaryKeyValue != null;
+        boolean success;
+        if (primaryKeyValue != null) {
+            insertWithPrimaryKey(entityMap, primaryKeyValue);
+            success = true;
+        } else {
+            primaryKeyValue = model.newQuery().value(entityMap).insertGetId();
+            success = primaryKeyValue != null;
+        }
         // 成功插入后,刷新自身属性
         if (success) {
             // 主键准备
@@ -635,6 +643,35 @@ public class RecordBean<T, K> implements Record<T, K> {
         }
         // 响应
         return success;
+    }
+
+    /**
+     * 使用已有主键插入, 保持与 insertGetId 一致的 QueryEvent 语义
+     * @param entityMap 插入数据
+     * @param primaryKeyValue 已有主键
+     */
+    protected void insertWithPrimaryKey(Map<String, Object> entityMap, K primaryKeyValue) {
+        Builder<?, T, K> builder = model.newQuery().value(entityMap);
+        modelMember.triggerQueryIngEvents(EventType.QueryIng.eventQueryCreating, ObjectUtils.typeCast(builder));
+        // 已有主键, 不再向数据库请求生成主键; 部分数据库成功插入时影响行数仍为 0, 以不抛异常为准
+        ModelMember.quiet(() -> builder.insert());
+        modelMember.triggerQueryEdEvents(EventType.QueryEd.eventQueryCreated, ObjectUtils.typeCast(builder),
+            primaryKeyValue);
+    }
+
+    /**
+     * 获取插入数据中已有的主键值
+     * @param entityMap 插入数据
+     * @return 主键值
+     */
+    @Nullable
+    protected K getPrimaryKeyValueFromInsertMap(Map<String, Object> entityMap) {
+        PrimaryKeyMember<K> primaryKeyMember = modelMember.getEntityMember().getPrimaryKeyMember();
+        if (primaryKeyMember == null) {
+            return null;
+        }
+        Object primaryKeyValue = entityMap.get(primaryKeyMember.getFieldMember().getColumnName());
+        return primaryKeyValue == null ? null : primaryKeyMember.getFieldMember().deserialize(primaryKeyValue);
     }
 
     /**

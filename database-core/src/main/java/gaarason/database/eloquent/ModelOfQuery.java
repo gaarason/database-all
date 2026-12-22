@@ -14,6 +14,7 @@ import gaarason.database.exception.EntityNotFoundException;
 import gaarason.database.exception.PrimaryKeyNotFoundException;
 import gaarason.database.exception.PrimaryKeyTypeNotSupportException;
 import gaarason.database.exception.SQLRuntimeException;
+import gaarason.database.exception.TypeNotSupportedException;
 import gaarason.database.lang.Nullable;
 import gaarason.database.support.FieldMember;
 import gaarason.database.support.PrimaryKeyMember;
@@ -281,6 +282,7 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
 
     @Override
     public List<K> nativeExecuteGetIds(String sql, @Nullable Collection<?> parameters) throws SQLRuntimeException {
+        assertSupportGeneratedKeys();
         return doSomethingInConnection(preparedStatement -> {
             List<K> ids = new ArrayList<>();
             // 执行
@@ -292,7 +294,7 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
             }
             generatedKeys.close();
             return ids;
-        }, sql, parameters, true);
+        }, sql, parameters, true, true);
     }
 
     @Override
@@ -339,6 +341,7 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
     @Override
     public CompletableFuture<List<K>> nativeExecuteGetIdsAsync(String sql, @Nullable Collection<?> parameters)
         throws SQLRuntimeException {
+        assertSupportGeneratedKeys();
         return doSomethingInConnectionAsync(preparedStatement -> {
             List<K> ids = new ArrayList<>();
             // 执行
@@ -350,7 +353,7 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
             }
             generatedKeys.close();
             return ids;
-        }, sql, parameters, true);
+        }, sql, parameters, true, true);
     }
 
     @Override
@@ -358,6 +361,16 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
         throws SQLRuntimeException {
         CompletableFuture<List<K>> listCompletableFuture = nativeExecuteGetIdsAsync(sql, parameters);
         return listCompletableFuture.thenApply(res -> ObjectUtils.isEmpty(res) ? null : res.get(0));
+    }
+
+    /**
+     * 校验当前数据库是否支持通过 JDBC 获取生成主键
+     */
+    protected void assertSupportGeneratedKeys() {
+        if (!getGaarasonDataSource().getQueryBuilder().supportGeneratedKeys()) {
+            throw new TypeNotSupportedException(
+                "The current database does not support JDBC generated keys; use insert() with an application-assigned primary key");
+        }
     }
 
     /**
@@ -372,6 +385,22 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
      */
     protected <U> U doSomethingInConnection(ExecSqlWithinConnectionFunctionalInterface<U> closure, String sql,
         @Nullable Collection<?> parameters, boolean isWrite) throws SQLRuntimeException {
+        return doSomethingInConnection(closure, sql, parameters, isWrite, false);
+    }
+
+    /**
+     * 在连接中执行
+     * @param closure 闭包
+     * @param sql 带占位符的sql
+     * @param parameters sql的参数
+     * @param isWrite 是否写(主)链接
+     * @param returnGeneratedKeys 是否要求数据库返回生成主键
+     * @param <U> 响应类型
+     * @return 响应
+     * @throws SQLRuntimeException 数据库异常
+     */
+    protected <U> U doSomethingInConnection(ExecSqlWithinConnectionFunctionalInterface<U> closure, String sql,
+        @Nullable Collection<?> parameters, boolean isWrite, boolean returnGeneratedKeys) throws SQLRuntimeException {
 
         Collection<?> localParameters = parameters == null ? Collections.EMPTY_LIST : parameters;
         GaarasonDataSource gaarasonDataSource = getGaarasonDataSource();
@@ -381,7 +410,7 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
         PreparedStatement preparedStatement = null;
         try {
             // 参数准备
-            preparedStatement = executeSql(connection, sql, localParameters);
+            preparedStatement = executeSql(connection, sql, localParameters, returnGeneratedKeys);
             // 执行
             return closure.execute(preparedStatement);
         } catch (EntityNotFoundException e) {
@@ -426,6 +455,23 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
     protected <U> CompletableFuture<U> doSomethingInConnectionAsync(
         ExecSqlWithinConnectionFunctionalInterface<U> closure, String sql, @Nullable Collection<?> parameters,
         boolean isWrite) throws SQLRuntimeException {
+        return doSomethingInConnectionAsync(closure, sql, parameters, isWrite, false);
+    }
+
+    /**
+     * 在连接中异步执行
+     * @param closure 闭包
+     * @param sql 带占位符的sql
+     * @param parameters sql的参数
+     * @param isWrite 是否写(主)链接
+     * @param returnGeneratedKeys 是否要求数据库返回生成主键
+     * @param <U> 响应类型
+     * @return 响应
+     * @throws SQLRuntimeException 数据库异常
+     */
+    protected <U> CompletableFuture<U> doSomethingInConnectionAsync(
+        ExecSqlWithinConnectionFunctionalInterface<U> closure, String sql, @Nullable Collection<?> parameters,
+        boolean isWrite, boolean returnGeneratedKeys) throws SQLRuntimeException {
 
         GaarasonDataSource gaarasonDataSource = getGaarasonDataSource();
 
@@ -434,14 +480,15 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
 
         if (inTransaction) {
             // 事务中使用同步执行
-            U value = doSomethingInConnection(closure, sql, parameters, isWrite);
+            U value = doSomethingInConnection(closure, sql, parameters, isWrite, returnGeneratedKeys);
             return CompletableFuture.completedFuture(value);
         } else {
             // 非事务中使用异步执行; 取连接发生在线程池线程, 需把调用线程的路由上下文带过去
             GaarasonDataSourceContext.ContextSnapshot snapshot = GaarasonDataSourceContext.captureContextSnapshot();
             return CompletableFuture.supplyAsync(
                 () -> GaarasonDataSourceContext.executeWithSnapshot(snapshot,
-                    () -> doSomethingInConnection(closure, sql, parameters, isWrite)), getExecutorService());
+                    () -> doSomethingInConnection(closure, sql, parameters, isWrite, returnGeneratedKeys)),
+                getExecutorService());
         }
     }
 
@@ -480,10 +527,26 @@ abstract class ModelOfQuery<B extends Builder<B, T, K>, T, K> extends ModelOfSof
      */
     protected PreparedStatement executeSql(Connection connection, String sql, Collection<?> parameterList)
         throws SQLException {
+        return executeSql(connection, sql, parameterList, false);
+    }
+
+    /**
+     * 执行sql
+     * @param connection 数据库连接
+     * @param sql 查询语句
+     * @param parameterList 参数绑定
+     * @param returnGeneratedKeys 是否要求数据库返回生成主键
+     * @return 预执行对象
+     * @throws SQLException sql错误
+     */
+    protected PreparedStatement executeSql(Connection connection, String sql, Collection<?> parameterList,
+        boolean returnGeneratedKeys) throws SQLException {
         // 日志记录
         getSelf().log(sql, parameterList);
         // 预执行 ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY
-        PreparedStatement preparedStatement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+        PreparedStatement preparedStatement = returnGeneratedKeys
+            ? connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)
+            : connection.prepareStatement(sql);
         // 参数绑定
         int i = 1;
         for (Object parameter : parameterList) {

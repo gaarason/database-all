@@ -761,6 +761,7 @@ testModel.newQuery().add("ss").get();
 | Derby | Derby 数据库 | ORACLE_12C |
 | Doris | Doris 数据库 | MYSQL |
 | Hive | Hive 数据库 | MYSQL |
+| Apache IoTDB | Apache IoTDB 表模型 | IOTDB |
 | ... | 更多 40+ 种数据库 | 见 [`DbType`](/database-api/src/main/java/gaarason/database/appointment/DbType.java) 枚举 |
 
 各方言分组对应的 Grammar 实现:
@@ -775,6 +776,40 @@ testModel.newQuery().add("ss").get();
 | DB2 | [`Db2Grammar`](/database-query/src/main/java/gaarason/database/query/grammars/Db2Grammar.java) | `FETCH FIRST n ROWS ONLY` |
 | INFORMIX | [`InformixGrammar`](/database-query/src/main/java/gaarason/database/query/grammars/InformixGrammar.java) | `SKIP m FIRST n` |
 | FIREBIRD | [`FirebirdGrammar`](/database-query/src/main/java/gaarason/database/query/grammars/FirebirdGrammar.java) | `ROWS m TO n` |
+| IOTDB | [`IotdbGrammar`](/database-query/src/main/java/gaarason/database/query/grammars/IotdbGrammar.java) | `LIMIT count OFFSET offset` |
+
+#### Apache IoTDB 表模型
+
+Apache IoTDB 表模型通过 `jdbc:iotdb:` 访问，JDBC URL 需要带上 `sql_dialect=table`，JDBC 驱动由应用自行引入:
+
+```properties
+spring.datasource.url=jdbc:iotdb://127.0.0.1:6667/database_name?sql_dialect=table
+spring.datasource.username=root
+spring.datasource.password=root
+spring.datasource.driver-class-name=org.apache.iotdb.jdbc.IoTDBDriver
+```
+
+时间列由应用显式赋值，其余模型定义与查询方式和其他数据库一致，查询构造器与原生 SQL 均可使用，例如:
+
+```java
+List<Map<String, Object>> rows = meterModel.newQuery()
+        .select("time", "device_id", "temperature")
+        .where("device_id", "d1")
+        .where("time", ">=", startTime)
+        .orderBy("time", OrderBy.DESC)
+        .limit(100)
+        .get().toMapList();
+
+meterModel.newQuery()
+        .column("time", "device_id", "temperature")
+        .value(Arrays.asList(timestamp, "d1", 21.5))
+        .insert();
+
+meterModel.newQuery()
+        .where("device_id", "d1")
+        .where("time", timestamp)
+        .delete();
+```
 
 ### 新增支持的数据库
 
@@ -808,3 +843,5 @@ public class CustomQueryBuilderConfig implements QueryBuilderConfig, Serializabl
     }
 }
 ```
+
+- 如果目标数据库不支持通过 JDBC 返回生成主键, 可覆盖 `supportGeneratedKeys()` 返回 `false`, 并由业务赋值主键后使用 `insert()`
