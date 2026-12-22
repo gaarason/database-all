@@ -3,6 +3,7 @@ package gaarason.database.eloquent;
 import gaarason.database.appointment.EntityUseType;
 import gaarason.database.appointment.EventType;
 import gaarason.database.appointment.ValueWrapper;
+import gaarason.database.contract.eloquent.Builder;
 import gaarason.database.contract.eloquent.Model;
 import gaarason.database.contract.eloquent.Record;
 import gaarason.database.contract.eloquent.extra.Bind;
@@ -623,8 +624,7 @@ public class RecordBean<T, K> implements Record<T, K> {
 
         boolean success;
         if (primaryKeyValue != null) {
-            // 部分数据库成功插入时 JDBC 仍返回 0 行, 以执行不抛异常为准
-            model.newQuery().value(entityMap).insert();
+            insertWithPrimaryKey(entityMap, primaryKeyValue);
             success = true;
         } else {
             primaryKeyValue = model.newQuery().value(entityMap).insertGetId();
@@ -643,6 +643,20 @@ public class RecordBean<T, K> implements Record<T, K> {
         }
         // 响应
         return success;
+    }
+
+    /**
+     * 使用已有主键插入, 保持与 insertGetId 一致的 QueryEvent 语义
+     * @param entityMap 插入数据
+     * @param primaryKeyValue 已有主键
+     */
+    protected void insertWithPrimaryKey(Map<String, Object> entityMap, K primaryKeyValue) {
+        Builder<?, T, K> builder = model.newQuery().value(entityMap);
+        modelMember.triggerQueryIngEvents(EventType.QueryIng.eventQueryCreating, ObjectUtils.typeCast(builder));
+        // 已有主键, 不再向数据库请求生成主键; 部分数据库成功插入时影响行数仍为 0, 以不抛异常为准
+        ModelMember.quiet(() -> builder.insert());
+        modelMember.triggerQueryEdEvents(EventType.QueryEd.eventQueryCreated, ObjectUtils.typeCast(builder),
+            primaryKeyValue);
     }
 
     /**

@@ -12,6 +12,7 @@ import gaarason.database.config.QueryBuilderConfig;
 import gaarason.database.connection.GaarasonDataSourceBuilder;
 import gaarason.database.connection.GaarasonDataSourceWrapper;
 import gaarason.database.contract.connection.GaarasonDataSource;
+import gaarason.database.contract.eloquent.Builder;
 import gaarason.database.contract.eloquent.Record;
 import gaarason.database.contract.query.Grammar;
 import gaarason.database.eloquent.Model;
@@ -236,6 +237,26 @@ public class IotdbDialectTests {
     }
 
     /**
+     * 显式主键保存应继续触发 eventQueryCreated(builder, primaryKeyValue), 而不是行数重载
+     */
+    @Test
+    public void 显式主键保存保持主键回调事件() {
+        MeterEventIotdbModel.reset();
+        MeterEventIotdbModel model = new MeterEventIotdbModel();
+        Record<MeterEntity, Long> record = model.newRecord();
+        MeterEntity entity = record.getEntity();
+        entity.setTime(1234L);
+        entity.setDeviceId("d1");
+        entity.setTemp(2.5);
+
+        Assert.assertTrue(record.save());
+        Assert.assertTrue("应触发主键值重载", MeterEventIotdbModel.keyEvent);
+        Assert.assertFalse("不应触发行数重载", MeterEventIotdbModel.rowsEvent);
+        Assert.assertEquals(Long.valueOf(1234L), MeterEventIotdbModel.keyValue);
+        Assert.assertEquals(1, MeterEventIotdbModel.creatingCount);
+    }
+
+    /**
      * 其他数据库的生成主键路径保持原有行为
      */
     @Test
@@ -284,6 +305,47 @@ public class IotdbDialectTests {
         @Override
         public GaarasonDataSource getGaarasonDataSource() {
             return POSTGRESQL_DATA_SOURCE;
+        }
+    }
+
+    public static class MeterEventIotdbModel
+        extends Model<QueryBuilder<MeterEntity, Long>, MeterEntity, Long> {
+
+        static boolean rowsEvent;
+
+        static boolean keyEvent;
+
+        static Long keyValue;
+
+        static int creatingCount;
+
+        static void reset() {
+            rowsEvent = false;
+            keyEvent = false;
+            keyValue = null;
+            creatingCount = 0;
+        }
+
+        @Override
+        public GaarasonDataSource getGaarasonDataSource() {
+            return IOTDB_DATA_SOURCE;
+        }
+
+        @Override
+        public void eventQueryCreating(Builder<QueryBuilder<MeterEntity, Long>, MeterEntity, Long> builder) {
+            creatingCount++;
+        }
+
+        @Override
+        public void eventQueryCreated(Builder<QueryBuilder<MeterEntity, Long>, MeterEntity, Long> builder, int rows) {
+            rowsEvent = true;
+        }
+
+        @Override
+        public void eventQueryCreated(Builder<QueryBuilder<MeterEntity, Long>, MeterEntity, Long> builder,
+            Long primaryKeyValue) {
+            keyEvent = true;
+            keyValue = primaryKeyValue;
         }
     }
 }
